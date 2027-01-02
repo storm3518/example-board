@@ -22,9 +22,8 @@ button:focus-visible,textarea:focus-visible{outline:3px solid var(--ring,#2563eb
 .pick i{flex:0 0 30px;height:30px;border:2px solid currentColor;border-radius:6px;font:bold 22px/26px sans-serif;text-align:center}
 .pick[aria-checked=true]{outline:3px solid var(--ring,#2563eb)}.pick[aria-checked=true] i:after{content:"✓"}
 em{font-style:normal;font-size:14px;border-radius:99px;padding:2px 10px;background:var(--primary,#171717);color:var(--primary-foreground,#fff)}
-.pic{width:85%;margin:10px auto;padding:14px;background:var(--muted,#f3f3f3);border-radius:var(--radius,8px);max-height:255px;overflow:auto}
-.pic img{display:block;max-width:100%;max-height:228px;margin:auto}
-.pic.on{width:100%;max-height:none}.pic.on img{width:100%;max-height:none}
+.pic{width:60%;zoom:.6;margin:10px auto;padding:14px;background:var(--muted,#f3f3f3);border-radius:var(--radius,8px);overflow:auto}
+.pic img{display:block;max-width:100%;margin:auto}
 textarea{display:block;width:100%;min-height:56px;font:inherit;padding:10px;margin:6px 0 10px;background:var(--background,#fff);color:inherit;border:1px solid var(--input,#bbb);border-radius:var(--radius,8px)}
 #thumbs{display:flex;flex-wrap:wrap;gap:10px}#thumbs figure{margin:0;width:200px;max-width:46%}
 #thumbs .pic{width:100%;zoom:.5;max-height:220px;margin:0;overflow:hidden}
@@ -52,11 +51,6 @@ for(const article of articles){
   const button=article.querySelector('.pick')
   const picture=article.querySelector('.pic')
   button.onclick=()=>{button.setAttribute('aria-checked',!picked(article));draw()}
-  article.querySelector('.zoom').onclick=event=>{
-    const expanded=picture.classList.toggle('on')
-    event.target.textContent=expanded?'작게 보기':'크게 보기'
-    event.target.setAttribute('aria-expanded',expanded)
-  }
 }
 $('cancel').onclick=()=>{
   for(const article of articles)article.querySelector('.pick').setAttribute('aria-checked','false')
@@ -64,7 +58,7 @@ $('cancel').onclick=()=>{
   draw()
 }
 function setBusy(active){
-  for(const control of document.querySelectorAll('.pick,.zoom,#memo,#save,#cancel'))control.disabled=active
+  for(const control of document.querySelectorAll('.pick,#memo,#save,#cancel'))control.disabled=active
 }
 async function copy(out){
   out.hidden=false
@@ -95,8 +89,9 @@ $('save').onclick=async()=>{
   }
   const copied=await copy(out)
   const desktopBridge=!DIRECT&&WATCHER&&!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)
+  if(copied&&desktopBridge)out.hidden=true
   $('msg').textContent=copied
-    ? (desktopBridge?'복사했어요. 도우미가 같은 대화로 보내요. 메시지가 안 보이면 붙여넣어 주세요.':'복사했어요. 채팅 칸에 붙여넣어 보내 주세요.')
+    ? (desktopBridge?'저장했어요. 이 대화로 보내고 있어요. 1분 뒤에도 안 보이면 채팅 칸에서 Ctrl+V를 눌러 주세요.':'복사했어요. 채팅 칸에 붙여넣어 보내 주세요.')
     : '아래 글을 골라 뒀어요. 복사해서 채팅 칸에 붙여넣어 보내 주세요.'
   setBusy(false)
 }
@@ -119,8 +114,7 @@ def 만들기(파일, 제목, 예시들, *, 도우미=False):
             f'<article data-n="{번호}" data-t="{이름}">'
             f'<button class="pick" role="checkbox" aria-checked="false"><i></i>'
             f'<span><b>{번호}. {이름}</b>{추천}<small>{설명}</small></span></button>'
-            f'{비교}<div class="pic" id="pic-{번호}">{예시["그림"]}</div>'
-            f'<button class="zoom" aria-controls="pic-{번호}" aria-expanded="false">크게 보기</button></article>'
+            f'{비교}<div class="pic" id="pic-{번호}">{예시["그림"]}</div></article>'
         )
     부분들.append(
         '<article><p><b>내가 고른 것</b> <span id="mine" aria-live="polite">아직 없음</span></p>'
@@ -142,7 +136,8 @@ def 오르카명령():
         주소 = 'orca_session_id:' + str(UUID(세션))
     except ValueError:
         return None
-    return [실행파일, 'agent', 'send', 주소, '--environment', 'local', '--json']
+    # --now 가 없으면 AI가 일하는 동안에는 줄에서 기다리느라 저장한 선택이 안 온 것처럼 보인다.
+    return [실행파일, 'agent', 'send', 주소, '--environment', 'local', '--json', '--now']
 
 
 def 오르카전달(명령, 선택):
@@ -160,9 +155,9 @@ def 클립보드():
         from tkinter import Tk, TclError
         창 = Tk()
     except (ImportError, RuntimeError):
-        return None, None
+        return None, None, None
     except TclError:
-        return None, None
+        return None, None, None
     창.withdraw()
 
     def 읽기():
@@ -171,7 +166,16 @@ def 클립보드():
         except TclError:
             return ''
 
-    return 창, 읽기
+    def 되돌리기(보낸글, 원래글):
+        # 그사이 주인이 다른 것을 복사했으면 건드리지 않는다.
+        # shortcut: 글만 되돌린다. 그림이나 파일을 복사해 둔 상태였다면 비워진다.
+        if 읽기() == 보낸글:
+            창.clipboard_clear()
+            if 원래글:
+                창.clipboard_append(원래글)
+            창.update()
+
+    return 창, 읽기, 되돌리기
 
 
 def 열기(파일, 초=7100, 띄우기=None, *, 전송=None, 클립보드사용=True):
@@ -183,8 +187,9 @@ def 열기(파일, 초=7100, 띄우기=None, *, 전송=None, 클립보드사용=
     표 = 표[1] + ' '
     주소 = '/' + token_hex(16)
     받음 = []
-    창, 읽기 = 클립보드() if 클립보드사용 else (None, None)
+    창, 읽기, 되돌리기 = 클립보드() if 클립보드사용 else (None, None, None)
     처음복사 = 읽기() if 읽기 else None
+    원래글 = '' if (처음복사 or '').startswith(표) else 처음복사
 
     def 받기(선택):
         if 받음 or not 선택.startswith(표) or len(선택.encode('utf-8')) > 16000:
@@ -240,8 +245,12 @@ def 열기(파일, 초=7100, 띄우기=None, *, 전송=None, 클립보드사용=
             while not 받음 and monotonic() < 마감:
                 서버.handle_request()
                 선택 = 읽기() if 읽기 else ''
-                if 선택 != 처음복사:
-                    받기(선택)
+                if 선택 == 처음복사:
+                    continue
+                if not 선택.startswith(표):
+                    원래글 = 선택
+                elif 받기(선택) and 받음[1]:
+                    되돌리기(선택, 원래글)
     finally:
         if 창:
             창.destroy()
